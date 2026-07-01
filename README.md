@@ -50,7 +50,7 @@ npm run dist:mac
 release
 ```
 
-会生成 `.dmg` 和 `.zip`。
+会生成 macOS Apple Silicon（arm64）的 `.dmg`。
 
 ## GitHub Actions 自动打包
 
@@ -63,7 +63,7 @@ release
 推送到 `main` 或 `master` 后会自动构建：
 
 - Windows：生成 `.exe`
-- macOS：生成 `.dmg` 和 `.zip`
+- macOS：生成 Apple Silicon（arm64）的 `.dmg`
 
 也可以在 GitHub 页面手动执行：
 

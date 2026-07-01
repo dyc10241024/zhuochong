@@ -71,10 +71,6 @@ export default {
             const opacity = Number(this.settings.petOpacity || 1);
             return Math.max(0.2, Math.min(1, opacity));
         },
-        idleSleepMs() {
-            const minutes = Number(this.settings.mouseIdleSleepMinutes || 5);
-            return Math.max(1, Math.min(120, minutes)) * 60 * 1000;
-        }
     },
     mounted() {
         window.addEventListener('resize', this.clampSprites);
@@ -144,6 +140,16 @@ export default {
         spriteOpacity(sprite) {
             const opacity = Number(sprite.opacity || 1);
             return this.displayOpacity * Math.max(0.2, Math.min(1, opacity));
+        },
+        spriteIdleSleepMs(sprite) {
+            const minutes = Number(sprite.mouseIdleSleepMinutes || this.settings.mouseIdleSleepMinutes || 5);
+            return Math.max(1, Math.min(120, minutes)) * 60 * 1000;
+        },
+        shouldSleepByMouseIdle(sprite, nowTime) {
+            if (sprite.idleSleepEnabled === false) {
+                return false;
+            }
+            return nowTime - this.lastMouseMoveAt >= this.spriteIdleSleepMs(sprite);
         },
         spriteFacing(sprite) {
             if (sprite.action !== 'walk') {
@@ -237,7 +243,7 @@ export default {
             this.lastTick = now;
             const width = window.innerWidth;
             const height = window.innerHeight;
-            const mouseIdle = Date.now() - this.lastMouseMoveAt >= this.idleSleepMs;
+            const nowTime = Date.now();
 
             this.sprites = this.sprites.map((sprite) => {
                 const next = { ...sprite };
@@ -249,7 +255,7 @@ export default {
                     return next;
                 }
 
-                if (mouseIdle) {
+                if (this.shouldSleepByMouseIdle(next, nowTime)) {
                     next.action = 'sleep';
                     next.actionTimer = 1200;
                     next.y = Math.min(next.y, height - next.size - 16);

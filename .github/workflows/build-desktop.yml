@@ -69,4 +69,3 @@ jobs:
           name: macos-release
           path: |
             release/*.dmg
-            release/*.zip

@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('desktopPet', {
     updatePetSettings: (id, patch) => ipcRenderer.invoke('pets:update-settings', id, patch),
     regenerateAiPet: (id) => ipcRenderer.invoke('pets:regenerate-ai', id),
     regeneratePetAction: (id, actionKey) => ipcRenderer.invoke('pets:regenerate-action', id, actionKey),
+    cropPetActionSheet: (id, cropOptions) => ipcRenderer.invoke('pets:crop-sheet', id, cropOptions),
     savePetAction: (id, actionKey) => ipcRenderer.invoke('pets:save-action', id, actionKey),
     removePet: (id) => ipcRenderer.invoke('pets:remove', id),
     clearPets: () => ipcRenderer.invoke('pets:clear'),
