@@ -46,9 +46,6 @@ export default {
             bubbles: [],
             rafId: 0,
             lastTick: 0,
-            lastMouseMoveAt: Date.now(),
-            lastCursorPoint: null,
-            cursorTimer: 0,
             dragging: null,
             offReminderShow: null
         };
@@ -65,7 +62,7 @@ export default {
     computed: {
         displaySize() {
             const scale = Number(this.settings.petScale || 1);
-            return PET_SIZE * Math.max(0.45, Math.min(2.2, scale));
+            return PET_SIZE * Math.max(0.1, Math.min(4, scale));
         },
         displayOpacity() {
             const opacity = Number(this.settings.petOpacity || 1);
@@ -75,23 +72,19 @@ export default {
     mounted() {
         window.addEventListener('resize', this.clampSprites);
         window.addEventListener('mousemove', this.dragMove);
-        window.addEventListener('mousemove', this.markMouseActive);
         window.addEventListener('mouseup', this.stopDrag);
         if (window.desktopPet && window.desktopPet.onReminderShow) {
             this.offReminderShow = window.desktopPet.onReminderShow(this.showReminderBubble);
         }
-        this.cursorTimer = window.setInterval(this.pollCursorPoint, 1000);
         this.rafId = requestAnimationFrame(this.tick);
     },
     beforeUnmount() {
         window.removeEventListener('resize', this.clampSprites);
         window.removeEventListener('mousemove', this.dragMove);
-        window.removeEventListener('mousemove', this.markMouseActive);
         window.removeEventListener('mouseup', this.stopDrag);
         if (this.offReminderShow) {
             this.offReminderShow();
         }
-        window.clearInterval(this.cursorTimer);
         cancelAnimationFrame(this.rafId);
         this.setPetInteraction(false);
     },
@@ -113,26 +106,9 @@ export default {
                 this.setPetInteraction(false);
             }
         },
-        markMouseActive() {
-            this.lastMouseMoveAt = Date.now();
-        },
-        async pollCursorPoint() {
-            if (!window.desktopPet || !window.desktopPet.getCursorPoint) {
-                return;
-            }
-            try {
-                const point = await window.desktopPet.getCursorPoint();
-                if (!this.lastCursorPoint || this.lastCursorPoint.x !== point.x || this.lastCursorPoint.y !== point.y) {
-                    this.lastCursorPoint = point;
-                    this.markMouseActive();
-                }
-            } catch (error) {
-                console.error(error);
-            }
-        },
         spriteScale(sprite) {
             const scale = Number(sprite.scale || 1);
-            return Math.max(0.45, Math.min(2.2, scale));
+            return Math.max(0.1, Math.min(4, scale));
         },
         spriteSize(sprite) {
             return this.displaySize * this.spriteScale(sprite);
@@ -145,11 +121,25 @@ export default {
             const minutes = Number(sprite.mouseIdleSleepMinutes || this.settings.mouseIdleSleepMinutes || 5);
             return Math.max(1, Math.min(120, minutes)) * 60 * 1000;
         },
-        shouldSleepByMouseIdle(sprite, nowTime) {
+        shouldSleepByNoInteraction(sprite, nowTime) {
             if (sprite.idleSleepEnabled === false) {
                 return false;
             }
-            return nowTime - this.lastMouseMoveAt >= this.spriteIdleSleepMs(sprite);
+            return nowTime - (sprite.lastInteractionAt || nowTime) >= this.spriteIdleSleepMs(sprite);
+        },
+        markSpriteInteraction(spriteId, action = 'idle', duration = 1800) {
+            const now = Date.now();
+            this.sprites = this.sprites.map((item) => {
+                if (item.id !== spriteId) {
+                    return item;
+                }
+                return {
+                    ...item,
+                    action,
+                    actionTimer: duration,
+                    lastInteractionAt: now
+                };
+            });
         },
         spriteFacing(sprite) {
             if (sprite.action !== 'walk') {
@@ -169,6 +159,7 @@ export default {
                 petId: target.id,
                 message: reminder.message || '该休息一下啦。'
             });
+            this.markSpriteInteraction(target.id, 'idle', 4200);
 
             window.setTimeout(() => {
                 this.bubbles = this.bubbles.filter((bubble) => bubble.id !== id);
@@ -216,6 +207,7 @@ export default {
                     };
                     return {
                         ...merged,
+                        lastInteractionAt: merged.lastInteractionAt || Date.now(),
                         size: this.spriteSize(merged)
                     };
                 }
@@ -233,6 +225,7 @@ export default {
                     direction: Math.random() > 0.5 ? 1 : -1,
                     action: 'walk',
                     actionTimer: 1600 + Math.random() * 2600,
+                    lastInteractionAt: Date.now(),
                     phase: Math.random() * Math.PI * 2,
                     size
                 };
@@ -255,7 +248,7 @@ export default {
                     return next;
                 }
 
-                if (this.shouldSleepByMouseIdle(next, nowTime)) {
+                if (this.shouldSleepByNoInteraction(next, nowTime)) {
                     next.action = 'sleep';
                     next.actionTimer = 1200;
                     next.y = Math.min(next.y, height - next.size - 16);
@@ -324,8 +317,8 @@ export default {
                 return sprite.assetUrls.walk || sprite.imageUrl;
             }
 
-            if (sprite.action === 'sit') {
-                return sprite.assetUrls.sit || sprite.assetUrls.stand || sprite.imageUrl;
+            if (sprite.action === 'stretch') {
+                return sprite.assetUrls.stretch || sprite.assetUrls.stand || sprite.imageUrl;
             }
 
             if (sprite.action === 'sleep') {
@@ -341,9 +334,9 @@ export default {
                     return 'idle';
                 }
                 if (roll < 0.78) {
-                    return 'sit';
+                    return 'idle';
                 }
-                return 'sleep';
+                return 'idle';
             }
 
             if (Math.random() > 0.62) {
@@ -359,7 +352,7 @@ export default {
             if (action === 'sleep') {
                 return 2600 + Math.random() * 2600;
             }
-            if (action === 'sit') {
+            if (action === 'stretch') {
                 return 1300 + Math.random() * 2000;
             }
             return 900 + Math.random() * 1700;
@@ -370,6 +363,7 @@ export default {
             }
             event.preventDefault();
             this.setPetInteraction(true);
+            const now = Date.now();
             this.dragging = {
                 id: sprite.id,
                 offsetX: event.clientX - sprite.x,
@@ -382,22 +376,13 @@ export default {
                 return {
                     ...item,
                     action: 'idle',
-                    actionTimer: 1600
+                    actionTimer: 1600,
+                    lastInteractionAt: now
                 };
             });
         },
         handlePetClick(sprite) {
-            this.markMouseActive();
-            this.sprites = this.sprites.map((item) => {
-                if (item.id !== sprite.id) {
-                    return item;
-                }
-                return {
-                    ...item,
-                    action: 'idle',
-                    actionTimer: 2200
-                };
-            });
+            this.markSpriteInteraction(sprite.id, 'stretch', 2400);
             this.showBubbleForSprite(sprite, '喵~');
         },
         dragMove(event) {
@@ -420,7 +405,8 @@ export default {
                     x,
                     y,
                     action: 'idle',
-                    actionTimer: 1800
+                    actionTimer: 1800,
+                    lastInteractionAt: Date.now()
                 };
             });
         },

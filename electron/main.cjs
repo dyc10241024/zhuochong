@@ -20,6 +20,24 @@ let clickThrough = true;
 let petInteraction = false;
 let reminderTimer = null;
 
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.exit(0);
+}
+
+app.on("second-instance", () => {
+  if (controlWindow && !controlWindow.isDestroyed()) {
+    if (controlWindow.isMinimized()) {
+      controlWindow.restore();
+    }
+    controlWindow.show();
+    controlWindow.focus();
+  }
+  if (petWindow && !petWindow.isDestroyed()) {
+    petWindow.showInactive();
+  }
+});
+
 const DEFAULT_SETTINGS = {
   apiBaseUrl: "https://windhub.cc/v1",
   openaiApiKey: "sk-Hftd9VXDycuzeIVYPmZe2kzga5ZQlRxwnxxg0wBXOcRXCmVr",
@@ -44,8 +62,9 @@ const ACTIONS = [
     label: "侧面向右走路，全身可见，头和身体都朝右，适合横向移动的桌宠动作",
   },
   {
-    key: "sit",
-    label: "坐下，全身可见，坐姿稳定可爱",
+    key: "stretch",
+    label:
+      "弓腰拉伸，全身可见，前肢向前伸展，身体低伏，背部弓起或拉长，动作要和站立明显不同",
   },
   {
     key: "sleep",
@@ -56,7 +75,7 @@ const ACTIONS = [
 const ACTION_NAME_MAP = {
   stand: "正面站立",
   walk: "侧面走路",
-  sit: "坐下",
+  stretch: "弓腰拉伸",
   sleep: "睡觉",
 };
 
@@ -215,7 +234,7 @@ function sanitizeSettings(settings) {
   ).trim();
   next.petScale = Number(next.petScale);
   next.petScale = Number.isFinite(next.petScale)
-    ? Math.max(0.45, Math.min(2.2, next.petScale))
+    ? Math.max(0.1, Math.min(4, next.petScale))
     : DEFAULT_SETTINGS.petScale;
   next.petOpacity = Number(next.petOpacity);
   next.petOpacity = Number.isFinite(next.petOpacity)
@@ -476,7 +495,9 @@ function withImageUrls(pets) {
 
     return {
       visible: pet.visible !== false,
-      scale: Number.isFinite(Number(pet.scale)) ? Number(pet.scale) : 1,
+      scale: Number.isFinite(Number(pet.scale))
+        ? Math.max(0.1, Math.min(4, Number(pet.scale)))
+        : 1,
       opacity: Number.isFinite(Number(pet.opacity)) ? Number(pet.opacity) : 1,
       idleSleepEnabled: pet.idleSleepEnabled !== false,
       mouseIdleSleepMinutes: Number.isFinite(Number(pet.mouseIdleSleepMinutes))
@@ -517,7 +538,12 @@ function normalizeCropOptions(options) {
   const defaultRects = {
     stand: { x: 0, y: 0, width: crop.splitX, height: crop.splitY },
     walk: { x: crop.splitX, y: 0, width: 1 - crop.splitX, height: crop.splitY },
-    sit: { x: 0, y: crop.splitY, width: crop.splitX, height: 1 - crop.splitY },
+    stretch: {
+      x: 0,
+      y: crop.splitY,
+      width: crop.splitX,
+      height: 1 - crop.splitY,
+    },
     sleep: {
       x: crop.splitX,
       y: crop.splitY,
@@ -867,36 +893,18 @@ async function callOpenAIImageEdit({
   });
 }
 
-function petPrompt(actionLabel) {
-  return [
-    "根据上传的参考照片，重新绘制一个可爱的 Windows 桌面宠物角色。",
-    "尽量保留参考照片中宠物的身份特征：物种、体型比例、毛色或主色、花纹位置、耳朵形状、脸型、眼睛特点、鼻口区域、尾巴特征、标志性斑点、神态和性格气质。",
-    "生成结果必须让人一眼能认出是同一只宠物的 Q 版形象，而不是随机同类宠物；不要改变主要毛色、脸部标记和显著特征。",
-    "不要把原照片直接裁切或贴到角色身上，要根据参考照片重新绘制成统一角色。",
-    "画成统一风格的 Q 版 2D 游戏精灵，全身，可爱，线条干净，适合作为桌宠。",
-    `标准动作：${actionLabel}。`,
-    "如果动作是侧面走路，角色必须默认面向右侧，做出清楚的走路姿态：前后腿错开、身体重心轻微前倾，方便程序在向左移动时镜像翻转。",
-    "同一只宠物的四个动作必须保持同一套角色设计、同一套颜色和同一套脸部特征。",
-    "角色必须居中、完整显示、没有照片边框、没有真实背景、没有文字、没有界面元素。",
-    "如果支持透明背景，请使用透明背景。",
-  ].join(" ");
-}
-
 function petActionSheetPrompt() {
   return [
-    "根据上传的参考照片，重新绘制同一只 Windows 桌面宠物的 2D Q 版动作表。",
-    "必须生成一张严格 2x2 四宫格动作表，四个格子等宽等高，按顺序摆放：左上正面站立，右上侧面向右走路，左下坐下，右下睡觉。",
-    "右上格是“侧面走路”动作，方向必须绝对朝画面右侧：宠物的脸、鼻子、胸口、前脚和前进方向都指向右边；尾巴在左侧；禁止朝左，禁止回头，禁止生成面向左侧的走路图。",
-    "程序会把右上格当作“向右走”的原始素材，向左移动时才会自动镜像，所以右上格如果朝左就是错误结果。",
-    "四个格子之间要有清楚的空白分隔，不要让主体跨格；不要为了留白把角色画得过小。",
-    "四个动作不要全部挤在画面中心；每个动作都要放在自己对应格子的中心区域，并尽量填满该格子的可用空间。",
-    "不要让明显的身体、头部、尾巴或阴影进入相邻格子；每个角色尽量收在自己的格子中央。",
-    "每个格子里只能有同一只宠物的一种动作，不要生成多只不同宠物，不要增加额外动作，不要改变角色设计。",
-    "尽量保留参考照片中宠物的身份特征：物种、体型比例、毛色或主色、花纹位置、耳朵形状、脸型、眼睛特点、鼻口区域、尾巴特征、标志性斑点、神态和性格气质。",
-    "生成结果必须让人一眼能认出是同一只宠物的 Q 版形象，而不是随机同类宠物；不要改变主要毛色、脸部标记和显著特征。",
-    "动作要求：正面站立要完整可爱；侧面走路必须头和身体都朝右，前后腿错开；坐下要稳定自然；睡觉要安静蜷缩或趴睡。",
-    "每个角色都要居中、全身完整、大小接近、留白自然，方便用户后续手动微调裁切。",
-    "不要文字、标题、编号、边框、水印、界面元素、真实背景或照片边框。背景尽量透明；如果不支持透明背景，请使用纯浅色背景。",
+    "根据上传的参考照片，绘制同一只宠物的 2D Q 版 Windows 桌面宠物动作表。",
+    "生成一张严格的 2x2 四宫格 sprite sheet。四个格子等宽等高，画面中有清楚的空白分隔区域，但不要画边框、编号、文字或标题。每个格子里只放一个动作，角色必须完整位于自己格子的中心区域，不能跨格，不能让头、身体、尾巴、脚或阴影进入相邻格子。",
+    "四个动作按固定顺序排列：左上正面站立，右上侧面向右走路，左下弓腰拉伸，右下睡觉。",
+    "角色必须始终是参考照片里的同一只宠物。保留它的主要身份特征：物种、品种、主毛色、花纹位置、脸部标记、耳朵形状、眼睛特点、尾巴特征、体型比例和整体气质。四个动作里的角色设计必须一致，不能变成四只不同宠物，不能改变主要毛色和脸部特征。",
+    "画风要求：可爱的 2D Q 版桌宠风格，适合 Windows 桌面宠物使用。线条干净，造型圆润，颜色清晰，表情简洁，整体像同一个角色的动作素材表，而不是插画合集。四个角色大小接近，身体比例一致，方便后续裁切成独立动作帧。",
+    "脸部必须稳定，不要重新设计五官。四个动作里的眼睛、鼻子、嘴巴要使用同一套简洁 Q 版设计。鼻子始终保持小而清晰，画成一个深色小圆点、小椭圆或小圆角三角形即可。嘴巴必须极简，只画一条短弧线、小 W 形或短线。不要画牙齿，不要画舌头，不要画人类嘴唇，不要画复杂嘴型，不要夸张张嘴。鼻子和嘴巴之间要有清楚间距，不能粘连，不能错位，不能出现多个鼻子或多个嘴巴。",
+    "右上格是“向右走路”的原始素材，方向必须绝对朝画面右侧。宠物的头、脸、鼻尖、嘴巴、胸口、身体、前脚和前进方向都必须指向右边，尾巴在左侧。禁止朝左，禁止回头，禁止身体朝右但脸朝左，禁止画成正面脸。右上侧面脸只显示一个可见眼睛、一个鼻尖和一条简单嘴线，不要出现正面对称的双眼，不要出现双嘴、歪嘴、错位嘴或五官堆叠。",
+    "动作细节：左上正面站立，角色正面对着画面，完整站立，表情自然可爱，五官清楚稳定。右上侧面向右走路，头和身体都朝右，前后腿错开，有正在走路的感觉，尾巴在左侧，不能朝左。左下弓腰拉伸，前肢向前伸展，身体低伏，背部弓起或拉长，像宠物伸懒腰，禁止画成坐姿或趴睡。右下睡觉，安静蜷缩或趴睡，表情放松，身体完整，五官简洁，不要变成其他动作。",
+    "背景透明。若无法生成透明背景，则使用纯浅色背景。不要真实背景，不要房间场景，不要照片边框，不要 UI 元素，不要水印，不要文字。",
+    "负面要求：不要五官错位，不要鼻子嘴巴乱掉，不要鼻子和嘴巴粘在一起，不要多个鼻子，不要多个嘴巴，不要牙齿，不要舌头，不要人类嘴唇，不要复杂嘴型，不要恐怖表情，不要面部崩坏，不要左右眼不一致，不要把侧面脸画成正面脸，不要朝左走，不要回头，不要跨格，不要多只宠物，不要改变毛色，不要改变花纹，不要生成额外动作。",
   ].join(" ");
 }
 
@@ -931,36 +939,6 @@ async function generateAiAssets(pet, settings, onProgress) {
   return cropResult.assets;
 }
 
-async function generateAiActionAsset(pet, settings, actionKey, onProgress) {
-  const action = getAction(actionKey);
-  if (!action) {
-    throw new Error(`未知动作：${actionKey}`);
-  }
-  if (!settings.openaiApiKey) {
-    throw new Error("OpenAI API Key is empty.");
-  }
-  const petDir = path.join(dataDir(), pet.id);
-  ensureDir(petDir);
-  const outputPath = actionPath(pet, action.key);
-  if (onProgress) {
-    onProgress(action);
-  }
-  await callOpenAIImageEdit({
-    apiKey: settings.openaiApiKey,
-    apiBaseUrl: settings.apiBaseUrl,
-    model: settings.imageModel,
-    quality: settings.imageQuality,
-    size: settings.imageSize,
-    sourcePath: pet.imagePath,
-    prompt: petPrompt(action.label),
-    outputPath,
-  });
-  return {
-    action,
-    outputPath,
-  };
-}
-
 async function createPetFromImage(sourcePath, index, mode) {
   const ext = path.extname(sourcePath).toLowerCase() || ".png";
   const id = `${Date.now()}-${index}-${Math.random().toString(16).slice(2)}`;
@@ -989,7 +967,7 @@ async function createPetFromImage(sourcePath, index, mode) {
     pet.generationStatus = "generating";
     pet.generationMessage = "等待开始生成";
     pet.animation.format = "openai-image-edit";
-    pet.animation.actions = ["stand", "walk", "sit", "sleep"];
+    pet.animation.actions = ["stand", "walk", "stretch", "sleep"];
   } else {
     pet.avatarPath = createFallbackCharacterSvg(pet);
   }
@@ -1267,9 +1245,7 @@ ipcMain.handle("pets:update-settings", (_event, id, patch = {}) => {
   }
   if (Object.prototype.hasOwnProperty.call(patch, "scale")) {
     const scale = Number(patch.scale);
-    pet.scale = Number.isFinite(scale)
-      ? Math.max(0.45, Math.min(2.2, scale))
-      : 1;
+    pet.scale = Number.isFinite(scale) ? Math.max(0.1, Math.min(4, scale)) : 1;
   }
   if (Object.prototype.hasOwnProperty.call(patch, "opacity")) {
     const opacity = Number(patch.opacity);
@@ -1311,7 +1287,7 @@ ipcMain.handle("pets:regenerate-ai", async (_event, id) => {
   pet.generationError = "";
   pet.animation = {
     format: "openai-image-edit",
-    actions: ["stand", "walk", "sit", "sleep"],
+    actions: ["stand", "walk", "stretch", "sleep"],
   };
   writePets(pets);
   broadcastPets();
@@ -1349,49 +1325,6 @@ ipcMain.handle("pets:regenerate-ai", async (_event, id) => {
   return withImageUrls(pets);
 });
 
-ipcMain.handle("pets:regenerate-action", async (_event, id, actionKey) => {
-  const settings = readSettings();
-  const pets = readPets();
-  const pet = pets.find((item) => item.id === id);
-
-  if (!pet) {
-    return withImageUrls(pets);
-  }
-
-  try {
-    const actionName = ACTION_NAME_MAP[actionKey] || actionKey;
-    pet.generationMode = "ai";
-    pet.generationStatus = "generating";
-    pet.generationAction = actionKey;
-    pet.generationMessage = `正在重新生成：${actionName}`;
-    pet.generationError = "";
-    pet.animation = {
-      format: "openai-image-edit",
-      actions: ["stand", "walk", "sit", "sleep"],
-    };
-    writePets(pets);
-    broadcastPets();
-
-    const result = await generateAiActionAsset(pet, settings, actionKey);
-    pet.assets = {
-      ...(pet.assets || {}),
-      [actionKey]: result.outputPath,
-    };
-    pet.generationStatus = "ready";
-    pet.generationAction = "";
-    pet.generationMessage = `已重新生成：${actionName}`;
-  } catch (error) {
-    pet.generationStatus = "failed";
-    pet.generationAction = "";
-    pet.generationMessage = "生成失败";
-    pet.generationError = generationFailureReason(error, "单个动作生成");
-  }
-
-  writePets(pets);
-  broadcastPets();
-  return withImageUrls(pets);
-});
-
 ipcMain.handle("pets:crop-sheet", async (_event, id, cropOptions = {}) => {
   const pets = readPets();
   const pet = pets.find((item) => item.id === id);
@@ -1420,7 +1353,7 @@ ipcMain.handle("pets:crop-sheet", async (_event, id, cropOptions = {}) => {
     pet.generationError = "";
     pet.animation = {
       format: "openai-image-edit",
-      actions: ["stand", "walk", "sit", "sleep"],
+      actions: ["stand", "walk", "stretch", "sleep"],
     };
   } catch (error) {
     pet.generationStatus = "failed";

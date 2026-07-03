@@ -254,8 +254,8 @@
                 <input
                   class="range-input"
                   type="range"
-                  min="0.45"
-                  max="2.2"
+                  min="0.1"
+                  max="4"
                   step="0.05"
                   :value="activePet.scale || 1"
                   @input="
@@ -289,10 +289,10 @@
                     updateActivePet({ idleSleepEnabled: $event.target.checked })
                   "
                 />
-                <span>鼠标静止后睡觉</span>
+                <span>未互动后睡觉</span>
               </label>
               <label class="field-label">
-                <span>静止多久后睡觉（分钟）</span>
+                <span>多久未互动后睡觉（分钟）</span>
                 <input
                   class="text-input"
                   type="number"
@@ -747,7 +747,7 @@ export default {
       actions: [
         { key: "stand", name: "正面站立" },
         { key: "walk", name: "侧面走路" },
-        { key: "sit", name: "坐下" },
+        { key: "stretch", name: "弓腰拉伸" },
         { key: "sleep", name: "睡觉" },
       ],
       reminderPresets: [
@@ -1088,7 +1088,7 @@ export default {
         actionCrops: {
           stand: { x: 0, y: 0, width: 0.5, height: 0.5 },
           walk: { x: 0.5, y: 0, width: 0.5, height: 0.5 },
-          sit: { x: 0, y: 0.5, width: 0.5, height: 0.5 },
+          stretch: { x: 0, y: 0.5, width: 0.5, height: 0.5 },
           sleep: { x: 0.5, y: 0.5, width: 0.5, height: 0.5 },
         },
       };
@@ -1097,7 +1097,7 @@ export default {
       var defaults = {
         stand: { x: 0, y: 0, width: 0.5, height: 0.5 },
         walk: { x: 0.5, y: 0, width: 0.5, height: 0.5 },
-        sit: { x: 0, y: 0.5, width: 0.5, height: 0.5 },
+        stretch: { x: 0, y: 0.5, width: 0.5, height: 0.5 },
         sleep: { x: 0.5, y: 0.5, width: 0.5, height: 0.5 },
       };
       return defaults[actionKey] || defaults.stand;
@@ -1258,17 +1258,6 @@ export default {
 
       document.addEventListener("mousemove", onMouseMove);
       document.addEventListener("mouseup", onMouseUp);
-    },
-    async regenerateAction(pet, action) {
-      await this.runBusy(async () => {
-        this.settings.aiEnabled = true;
-        await this.saveSettings();
-        this.pets = await window.desktopPet.regeneratePetAction(
-          pet.id,
-          action.key,
-        );
-        this.closePreview();
-      }, "动作重新生成失败");
     },
     async saveAction(pet, action) {
       this.uiError = "";
